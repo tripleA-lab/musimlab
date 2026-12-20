@@ -566,7 +566,6 @@ textarea{min-height:110px;resize:vertical}
  * CONFIG
  *************************************************/
 const API_URL = CONFIG.API_URL;
-const API_TOKEN = CONFIG.API_TOKEN;
 
 const ICON_PRESETS = ["🌧️","☀️","🎉","🎒","🌸","🍂","⛅","🌊","🏖️","⛄","🌪️","🍁","🎒","✈️","📚","🌙","🕋"];
 const COLOR_PRESETS = [
@@ -685,18 +684,23 @@ function updateAddButton(){
 /*************************************************
  * API
  *************************************************/
+// Semua panggilan admin guna POST + sessionToken (tiada token dalam URL).
 async function apiGet(params){
-  const query = new URLSearchParams({ ...params, token: API_TOKEN, t: Date.now() });
-  const response = await fetch(API_URL + "?" + query.toString());
-  return response.json();
+  const { action, ...rest } = params;
+  return apiPost(action, rest);
 }
 async function apiPost(action, data){
   const response = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ token: API_TOKEN, action, data })
+    body: JSON.stringify({ sessionToken: Auth.getSessionToken(), action, data })
   });
-  return response.json();
+  const result = await response.json();
+  if (result && result.code === "AUTH_REQUIRED") {
+    Auth.handleUnauthorized(result.message);
+    throw new Error(result.message || "Sesi tamat");
+  }
+  return result;
 }
 
 /*************************************************

@@ -1791,8 +1791,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /* ============ CONFIG ============ */
-const API_URL = "https://script.google.com/macros/s/AKfycbz_Aqg5XEskKKpwsoz9WA4HcSCV5H61cK63hj9kw78YD_eRCCQgkm71q_KJhoG2SfX4/exec";
-const API_TOKEN = "ml-2025-a7b3c9d1e5f6";
+const API_URL = "https://script.google.com/macros/s/AKfycbzu4qbKn_xYoTe27-bymq0ACqMj0LIVlhpUd-0kPIHYfvtQa2wfrdck_RuFA32Qf9HG/exec";
 const BANNER_URL = "https://drive.google.com/file/d/1JQtMheQkkQmwXKJPx1Phy8KzlCNmTDV4/view";
 const UPCOMING_MAX = 10;
 
@@ -2040,7 +2039,10 @@ function renderNewsHero(){
   const hero = $("newsHero");
   const track = $("newsHeroTrack");
   const dotsWrap = $("newsHeroDots");
-  const active = allNews.filter(n => String(n.Status||"").toLowerCase() === "active").slice(0, NEWS_HERO_MAX);
+  const active = allNews
+    .filter(n => String(n.Status||"").toLowerCase() === "active")
+    .sort((a, b) => (new Date(b["Created"] || 0).getTime() || 0) - (new Date(a["Created"] || 0).getTime() || 0))
+    .slice(0, NEWS_HERO_MAX);
   if(!active.length){ hero.style.display = "none"; return; }
   hero.style.display = "block";
   track.innerHTML = "";
@@ -2724,7 +2726,7 @@ async function loadEventPreparation(eventId, containerId){
     if(container.querySelector(".skeleton-card")) container.innerHTML = "";
   }, 3000);
   try{
-    const r = await fetch(`${API_URL}?action=getEventItems&eventId=${encodeURIComponent(eventId)}&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getEventItems&eventId=${encodeURIComponent(eventId)}&t=${Date.now()}`);
     const res = await r.json();
     clearTimeout(timeoutId);
     const mappings = (res && res.success && Array.isArray(res.data)) ? res.data : [];
@@ -2760,7 +2762,7 @@ async function loadSeasonPreparation(seasonId, containerId){
     if(container.querySelector(".skeleton-card")) container.innerHTML = "";
   }, 3000);
   try{
-    const r = await fetch(`${API_URL}?action=getSeasonItems&seasonId=${encodeURIComponent(seasonId)}&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getSeasonItems&seasonId=${encodeURIComponent(seasonId)}&t=${Date.now()}`);
     const res = await r.json();
     clearTimeout(timeoutId);
     const mappings = (res && res.success && Array.isArray(res.data)) ? res.data : [];
@@ -2798,7 +2800,7 @@ async function loadNewsPreparation(newsId, containerId){
     if(container.querySelector(".skeleton-card")) container.innerHTML = "";
   }, 3000);
   try{
-    const r = await fetch(`${API_URL}?action=getNewsItems&newsId=${encodeURIComponent(newsId)}&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getNewsItems&newsId=${encodeURIComponent(newsId)}&t=${Date.now()}`);
     const res = await r.json();
     clearTimeout(timeoutId);
     const mappings = (res && res.success && Array.isArray(res.data)) ? res.data : [];
@@ -3123,7 +3125,7 @@ function pickNegeri(name){ activeNegeri = name; activeCategory = "ALL"; updateFi
 /* ============ SEASONS ============ */
 async function loadSeasons(){
   try{
-    const r = await fetch(`${API_URL}?action=getSeasons&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getSeasons&t=${Date.now()}`);
     const res = await r.json();
     allSeasons = (res && res.success && Array.isArray(res.data)) ? res.data : [];
     renderSeasons();
@@ -3355,7 +3357,7 @@ function escapeHtml(v){
 /* ============ LOAD ============ */
 async function loadEvents(){
   try{
-    const r = await fetch(`${API_URL}?action=getEvents&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getEvents&t=${Date.now()}`);
     const res = await r.json();
     allEvents = (res && res.success && Array.isArray(res.data)) ? res.data : [];
     renderCalendar();
@@ -3373,7 +3375,7 @@ async function loadEvents(){
 
 async function loadHolidays(){
   try{
-    const r = await fetch(`${API_URL}?action=getHolidays&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getHolidays&t=${Date.now()}`);
     const res = await r.json();
     const raw = (res && res.success && Array.isArray(res.data)) ? res.data : [];
     holidayData = raw.map(h => ({
@@ -3390,7 +3392,7 @@ async function loadHolidays(){
 
 async function loadNews(){
   try{
-    const r = await fetch(`${API_URL}?action=getNews&token=${API_TOKEN}&t=${Date.now()}`);
+    const r = await fetch(`${API_URL}?action=getNews&t=${Date.now()}`);
     const res = await r.json();
     allNews = (res && res.success && Array.isArray(res.data)) ? res.data : [];
     renderNewsHero();
@@ -3399,21 +3401,21 @@ async function loadNews(){
 
 async function loadItems(){
   try{
-    const r1 = await fetch(`${API_URL}?action=getItems&token=${API_TOKEN}&t=${Date.now()}`);
+    const r1 = await fetch(`${API_URL}?action=getItems&t=${Date.now()}`);
     const res1 = await r1.json();
     allItems = (res1 && res1.success && Array.isArray(res1.data)) ? res1.data : [];
     try{
-      const r2 = await fetch(`${API_URL}?action=getAllEventItems&token=${API_TOKEN}&t=${Date.now()}`);
+      const r2 = await fetch(`${API_URL}?action=getAllEventItems&t=${Date.now()}`);
       const res2 = await r2.json();
       allEventItems = (res2 && res2.success && Array.isArray(res2.data)) ? res2.data : [];
     }catch(e){ allEventItems = []; }
     try{
-      const r3 = await fetch(`${API_URL}?action=getAllSeasonItems&token=${API_TOKEN}&t=${Date.now()}`);
+      const r3 = await fetch(`${API_URL}?action=getAllSeasonItems&t=${Date.now()}`);
       const res3 = await r3.json();
       allSeasonItems = (res3 && res3.success && Array.isArray(res3.data)) ? res3.data : [];
     }catch(e){ allSeasonItems = []; }
     try{
-      const r4 = await fetch(`${API_URL}?action=getAllNewsItems&token=${API_TOKEN}&t=${Date.now()}`);
+      const r4 = await fetch(`${API_URL}?action=getAllNewsItems&t=${Date.now()}`);
       const res4 = await r4.json();
       allNewsItems = (res4 && res4.success && Array.isArray(res4.data)) ? res4.data : [];
     }catch(e){ allNewsItems = []; }

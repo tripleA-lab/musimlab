@@ -1,12 +1,14 @@
 /*************************************************
- * MusimLab — Auth (Google Sign-In)
- * 
- * Cara kerja:
+ * MusimLab — Auth (Google Sign-In + sesi server)
+ *
+ * Cara kerja (v2):
  * 1. User klik butang Google Sign-In
- * 2. Google verify → dapat JWT token
- * 3. Decode token → ambil email
- * 4. Check email == ADMIN_EMAIL
- * 5. Kalau OK → simpan session, redirect admin
+ * 2. Google beri ID token (JWT)
+ * 3. Token dihantar ke API (action "login")
+ * 4. SERVER sahkan token dengan Google + semak email admin
+ * 5. Server pulangkan sessionToken → disimpan, redirect admin
+ * 6. Setiap simpan/padam bawa sessionToken; server tolak
+ *    kalau sesi tamat/tidak sah → auto balik ke login
  *************************************************/
 
 const Auth = (() => {
@@ -14,15 +16,15 @@ const Auth = (() => {
   /*************************************************
    * SESSION MANAGEMENT
    *************************************************/
-  function saveSession(user) {
-    const session = {
-      email: user.email,
-      name: user.name,
-      picture: user.picture,
+  function saveSession(s) {
+    localStorage.setItem(CONFIG.SESSION_KEY, JSON.stringify({
+      email: s.email,
+      name: s.name,
+      picture: s.picture,
+      sessionToken: s.sessionToken,
       loginAt: Date.now(),
-      expiresAt: Date.now() + (CONFIG.SESSION_HOURS * 60 * 60 * 1000)
-    };
-    localStorage.setItem(CONFIG.SESSION_KEY, JSON.stringify(session));
+      expiresAt: Number(s.expiresAt) || 0
+    }));
   }
 
   function getSession() {
@@ -30,9 +32,8 @@ const Auth = (() => {
       const raw = localStorage.getItem(CONFIG.SESSION_KEY);
       if (!raw) return null;
       const session = JSON.parse(raw);
-      
-      // Check expired
-      if (Date.now() > session.expiresAt) {
+      // Sesi format lama (tiada sessionToken) atau tamat → buang
+      if (!session.sessionToken || !session.expiresAt || Date.now() > session.expiresAt) {
         clearSession();
         return null;
       }
@@ -48,41 +49,23 @@ const Auth = (() => {
   }
 
   function isLoggedIn() {
-    const session = getSession();
-    return session && session.email === CONFIG.ADMIN_EMAIL;
+    return !!getSession();
   }
 
-  /*************************************************
-   * DECODE JWT (Google ID Token)
-   *************************************************/
-  function decodeJWT(token) {
-    try {
-      const base64Url = token.split('.')[1];
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const jsonPayload = decodeURIComponent(
-        atob(base64)
-          .split('')
-          .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-          .join('')
-      );
-      return JSON.parse(jsonPayload);
-    } catch (e) {
-      console.error("JWT decode error:", e);
-      return null;
-    }
+  function getSessionToken() {
+    const s = getSession();
+    return s ? s.sessionToken : "";
   }
 
   /*************************************************
    * LOGIN PAGE — Init Google Button
    *************************************************/
   function initLoginPage() {
-    // Kalau dah login → terus redirect ke admin
     if (isLoggedIn()) {
       window.location.href = CONFIG.ADMIN_URL;
       return;
     }
 
-    // Wait for Google library
     if (typeof google === "undefined") {
       setTimeout(initLoginPage, 100);
       return;
@@ -107,49 +90,46 @@ const Auth = (() => {
         width: 320
       }
     );
+
+    // Tunjuk mesej kalau datang sebab sesi tamat
+    const reason = sessionStorage.getItem("musimlab_logout_reason");
+    if (reason) {
+      sessionStorage.removeItem("musimlab_logout_reason");
+      showError(escapeHtml(reason));
+    }
   }
 
   /*************************************************
-   * HANDLE GOOGLE RESPONSE
+   * HANDLE GOOGLE RESPONSE → sahkan di server
    *************************************************/
-  function handleCredentialResponse(response) {
+  async function handleCredentialResponse(response) {
     const errorEl = document.getElementById("errorMessage");
     const loadingEl = document.getElementById("loadingState");
     const btnWrapper = document.getElementById("googleSignInButton");
 
-    // Hide error dulu
     errorEl.style.display = "none";
-
-    // Decode token
-    const payload = decodeJWT(response.credential);
-    if (!payload) {
-      showError("Token tidak sah. Cuba lagi.");
-      return;
-    }
-
-    // Show loading
     btnWrapper.style.display = "none";
     loadingEl.style.display = "block";
 
-    // Check email
-    setTimeout(() => {
-      if (payload.email === CONFIG.ADMIN_EMAIL) {
-        // ✅ Berjaya
-        saveSession({
-          email: payload.email,
-          name: payload.name,
-          picture: payload.picture
-        });
-        
-        // Redirect
+    try {
+      const res = await fetch(CONFIG.API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "login", data: { idToken: response.credential } })
+      });
+      const result = await res.json();
+
+      if (result && result.success && result.data && result.data.sessionToken) {
+        saveSession(result.data);
         window.location.href = CONFIG.ADMIN_URL;
-      } else {
-        // ❌ Email tak dibenarkan
-        loadingEl.style.display = "none";
-        btnWrapper.style.display = "flex";
-        showError(`❌ Akses ditolak. Email <strong>${payload.email}</strong> tidak dibenarkan.`);
+        return;
       }
-    }, 600);
+      throw new Error((result && result.message) || "Login gagal.");
+    } catch (e) {
+      loadingEl.style.display = "none";
+      btnWrapper.style.display = "flex";
+      showError("❌ " + escapeHtml(e.message || "Login gagal. Cuba lagi."));
+    }
   }
 
   function showError(msg) {
@@ -158,31 +138,50 @@ const Auth = (() => {
     errorEl.style.display = "block";
   }
 
+  function escapeHtml(v) {
+    return String(v || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+  }
+
   /*************************************************
    * ADMIN PAGE — Guard
    *************************************************/
   function guardAdminPage() {
     if (!isLoggedIn()) {
-      // Belum login → pindah ke login
       window.location.href = CONFIG.LOGIN_URL;
       return false;
     }
     return true;
   }
 
-  /*************************************************
-   * LOGOUT
-   *************************************************/
-  function logout() {
-    if (!confirm("Logout dari MusimLab Admin?")) return;
-    
+  /** Dipanggil bila server kata sesi tak sah. */
+  function handleUnauthorized(message) {
     clearSession();
-    
-    // Disable Google auto-select
+    sessionStorage.setItem("musimlab_logout_reason", message || "Sesi tamat. Sila login semula.");
+    window.location.href = CONFIG.LOGIN_URL;
+  }
+
+  /*************************************************
+   * LOGOUT — batalkan sesi di server juga
+   *************************************************/
+  async function logout() {
+    if (!confirm("Logout dari MusimLab Admin?")) return;
+
+    const token = getSessionToken();
+    clearSession();
+    try {
+      if (token) {
+        await fetch(CONFIG.API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "logout", sessionToken: token })
+        });
+      }
+    } catch (e) { /* abaikan — sesi tempatan dah dibuang */ }
+
     if (typeof google !== "undefined" && google.accounts) {
       google.accounts.id.disableAutoSelect();
     }
-    
     window.location.href = CONFIG.LOGIN_URL;
   }
 
@@ -192,17 +191,12 @@ const Auth = (() => {
   function getUser() {
     const session = getSession();
     if (!session) return null;
-    return {
-      email: session.email,
-      name: session.name,
-      picture: session.picture
-    };
+    return { email: session.email, name: session.name, picture: session.picture };
   }
 
   /*************************************************
    * AUTO INIT
    *************************************************/
-  // Detect halaman mana kita berada
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", autoInit);
   } else {
@@ -211,21 +205,17 @@ const Auth = (() => {
 
   function autoInit() {
     const path = window.location.pathname;
-    
-    // Login page
-    if (path.endsWith("/mall-musimlab-26/") || 
+    if (path.endsWith("/mall-musimlab-26/") ||
         path.endsWith("/mall-musimlab-26/index.html")) {
       initLoginPage();
     }
-    // Admin page — guard akan handle dalam admin.html
   }
 
-  /*************************************************
-   * PUBLIC API
-   *************************************************/
   return {
     isLoggedIn,
     getUser,
+    getSessionToken,
+    handleUnauthorized,
     logout,
     guardAdminPage,
     clearSession

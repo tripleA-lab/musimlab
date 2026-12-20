@@ -7,8 +7,9 @@
 
 const CONFIG = {
   // ============ API ============
-  API_URL: "https://script.google.com/macros/s/AKfycbz_Aqg5XEskKKpwsoz9WA4HcSCV5H61cK63hj9kw78YD_eRCCQgkm71q_KJhoG2SfX4/exec",
-  API_TOKEN: "ml-2025-a7b3c9d1e5f6",
+  API_URL: "https://script.google.com/macros/s/AKfycbzu4qbKn_xYoTe27-bymq0ACqMj0LIVlhpUd-0kPIHYfvtQa2wfrdck_RuFA32Qf9HG/exec",
+  // Tiada token di sini lagi. Tulis data perlu login Google,
+  // dan server (Apps Script v7) yang sahkan.
 
   // ============ AUTH ============
   // Google OAuth Client ID
@@ -17,8 +18,7 @@ const CONFIG = {
   // Email admin yang dibenarkan
   ADMIN_EMAIL: "ammarhafiz2688@gmail.com",
   
-  // Session expiry (dalam jam)
-  SESSION_HOURS: 24,
+  // Tempoh sesi ditentukan oleh server (SESSION_HOURS dalam Code.gs)
   
   // Nama key dalam localStorage
   SESSION_KEY: "musimlab_admin_session",
@@ -28,5 +28,5 @@ const CONFIG = {
   ADMIN_URL: "/musimlab/mall-musimlab-26/admin.html",
 
   // ============ VERSION ============
-  VERSION: "1.0.0"
+  VERSION: "2.0.0"
 };

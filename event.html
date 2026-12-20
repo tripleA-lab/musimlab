@@ -179,8 +179,7 @@ main{max-width:760px;margin:0 auto;padding:0 0 100px}
    MUSIM LAB — SINGLE PAGE (Event / Season / News)
 ===================================================== */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbz_Aqg5XEskKKpwsoz9WA4HcSCV5H61cK63hj9kw78YD_eRCCQgkm71q_KJhoG2SfX4/exec";
-const API_TOKEN = "ml-2025-a7b3c9d1e5f6";
+const API_URL = "https://script.google.com/macros/s/AKfycbzu4qbKn_xYoTe27-bymq0ACqMj0LIVlhpUd-0kPIHYfvtQa2wfrdck_RuFA32Qf9HG/exec";
 
 let allItems = [];
 let savedIds = JSON.parse(localStorage.getItem("ml_saved") || "[]");
@@ -314,7 +313,7 @@ function escapeHtml(v){
 
 /* ============ API ============ */
 async function fetchAPI(params){
-  const query = new URLSearchParams({ ...params, token: API_TOKEN, t: Date.now() });
+  const query = new URLSearchParams({ ...params, t: Date.now() });
   const r = await fetch(API_URL + "?" + query.toString());
   return r.json();
 }
