@@ -53,6 +53,7 @@ const ADMIN_EMAILS = ["ammarhafiz2688@gmail.com"];
 const SESSION_HOURS = 12;
 const MAX_SESSIONS = 5;
 const SESSION_PREFIX = "SESS_";
+const AGENT_KEY_PROP = "AGENT_KEY_HASH"; // SHA-256 kunci ejen (disimpan dalam Script Properties)
 const MAX_BODY_CHARS = 200000;
 
 const LIMITS = {
@@ -177,11 +178,14 @@ function doPost(e) {
     if (action === "login") return login(data);
     if (action === "logout") return logout(body.sessionToken);
 
-    // ---- Wajib session sah ----
+    // ---- Wajib session sah ATAU kunci ejen (AGENT_KEY_HASH) ----
     const session = getValidSession(body.sessionToken);
-    if (!session) return authError("Sesi tamat atau tidak sah. Sila login semula.");
+    const isAgent = !session && verifyAgentKey(body.agentKey);
+    if (!session && !isAgent) return authError("Sesi tamat atau tidak sah. Sila login semula.");
+    if (isAgent) console.log("[AGENT] " + action + " @ " + nowISO());
 
     if (action === "checkSession") {
+      if (isAgent) return successResponse("Kunci ejen sah.", { email: "agent", expiresAt: null });
       return successResponse("Sesi sah.", { email: session.email, expiresAt: session.exp });
     }
 
@@ -323,6 +327,17 @@ function isAdminEmail(email) {
 
 function newSessionToken() {
   return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
+}
+
+function verifyAgentKey(key) {
+  if (!key || typeof key !== "string" || key.length > 200) return false;
+  const stored = PropertiesService.getScriptProperties().getProperty(AGENT_KEY_PROP);
+  if (!stored) return false;
+  const hash = sha256Hex(key);
+  if (hash.length !== stored.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ stored.charCodeAt(i);
+  return diff === 0;
 }
 
 function sha256Hex(text) {
