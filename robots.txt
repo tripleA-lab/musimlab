@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://triplea-lab.github.io/musimlab/sitemap.xml

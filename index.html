@@ -41,6 +41,35 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 
+<!-- Structured data: laman & organisasi (SEO) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://triplea-lab.github.io/musimlab/#website",
+      "name": "Musim Lab",
+      "alternateName": "MusimLab",
+      "url": "https://triplea-lab.github.io/musimlab/",
+      "description": "Kalendar event, musim, cuti umum & berita terkini Malaysia. Tahu apa yang akan datang. Bersedia sebelum tiba.",
+      "inLanguage": "ms-MY",
+      "publisher": { "@id": "https://triplea-lab.github.io/musimlab/#organization" }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://triplea-lab.github.io/musimlab/#organization",
+      "name": "Musim Lab",
+      "url": "https://triplea-lab.github.io/musimlab/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://triplea-lab.github.io/musimlab/assets/web-app-manifest-512x512.png"
+      }
+    }
+  ]
+}
+</script>
+
 <style>
 /* =====================================================
    MUSIM LAB — v12 (Step 3+4: Upcoming + Split Calendar)
@@ -3355,6 +3384,38 @@ function escapeHtml(v){
 }
 
 /* ============ LOAD ============ */
+/* getBootstrap = satu permintaan untuk semua data (API v7.2).
+   Kalau server belum ada action ini, jatuh balik ke cara lama. */
+async function loadBootstrap(){
+  try{
+    const r = await fetch(`${API_URL}?action=getBootstrap&t=${Date.now()}`);
+    const res = await r.json();
+    if(!res || !res.success || !res.data) return false;
+    const d = res.data;
+    allEvents = Array.isArray(d.events) ? d.events : [];
+    allSeasons = Array.isArray(d.seasons) ? d.seasons : [];
+    allNews = Array.isArray(d.news) ? d.news : [];
+    allItems = Array.isArray(d.items) ? d.items : [];
+    allEventItems = Array.isArray(d.eventItems) ? d.eventItems : [];
+    allSeasonItems = Array.isArray(d.seasonItems) ? d.seasonItems : [];
+    allNewsItems = Array.isArray(d.newsItems) ? d.newsItems : [];
+    holidayData = (Array.isArray(d.holidays) ? d.holidays : []).map(h => ({
+      start: h["Start Date"],
+      end: h["End Date"] || h["Start Date"],
+      name: h["Name"] || "Cuti"
+    }));
+    renderCalendar();
+    renderPreview();
+    renderUpcomingEvents();
+    renderSeasons();
+    renderNewsHero();
+    return true;
+  }catch(e){
+    console.warn("[Bootstrap] gagal, guna cara lama:", e);
+    return false;
+  }
+}
+
 async function loadEvents(){
   try{
     const r = await fetch(`${API_URL}?action=getEvents&t=${Date.now()}`);
@@ -3498,14 +3559,20 @@ function dismissPWA(){
 updateSavedCount();
 checkDeepLink();
 
-Promise.allSettled([
-  loadEvents(),
-  loadHolidays(),
-  loadSeasons(),
-  loadNews(),
-  loadItems()
-]).then(() => {
-  console.log("[Init] Semua data loaded");
+loadBootstrap().then(ok => {
+  if(ok){
+    console.log("[Init] Bootstrap loaded (1 request)");
+    return;
+  }
+  Promise.allSettled([
+    loadEvents(),
+    loadHolidays(),
+    loadSeasons(),
+    loadNews(),
+    loadItems()
+  ]).then(() => {
+    console.log("[Init] Semua data loaded (cara lama)");
+  });
 });
 
 /* ============ SERVICE WORKER ============ */

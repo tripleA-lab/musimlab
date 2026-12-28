@@ -4,12 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Musim Lab — Tahu musim. Tahu keperluan.</title>
-<meta name="description" content="Tahu apa yang akan datang. Bersedia sebelum tiba.">
+<meta name="description" content="Tahu apa yang akan datang. Bersedia sebelum tiba." id="metaDescription">
+<link rel="canonical" id="canonicalUrl" href="https://triplea-lab.github.io/musimlab/event.html">
 <meta name="theme-color" content="#ffffff" id="metaThemeColor">
 
 <!-- Open Graph (untuk share preview) -->
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Musim Lab">
+<meta property="og:locale" content="ms_MY">
 <meta property="og:title" content="Musim Lab" id="ogTitle">
 <meta property="og:description" content="Tahu apa yang akan datang. Bersedia sebelum tiba." id="ogDesc">
 <meta property="og:image" content="" id="ogImage">
@@ -556,16 +558,84 @@ $("lightbox").addEventListener("click", e => {
 
 /* ============ UPDATE META TAGS ============ */
 function updateMeta(title, description, imageUrl){
+  const desc = (description || "Tahu apa yang akan datang. Bersedia sebelum tiba.").trim();
   document.title = title + " — Musim Lab";
   $("ogTitle").setAttribute("content", title);
-  $("ogDesc").setAttribute("content", description);
+  $("ogDesc").setAttribute("content", desc);
   $("twTitle").setAttribute("content", title);
-  $("twDesc").setAttribute("content", description);
-  $("ogUrl").setAttribute("content", window.location.href);
+  $("twDesc").setAttribute("content", desc);
+  const md = $("metaDescription");
+  if(md) md.setAttribute("content", desc);
+  const canon = canonicalUrl();
+  const link = $("canonicalUrl");
+  if(link) link.setAttribute("href", canon);
+  $("ogUrl").setAttribute("content", canon);
   if(imageUrl){
     $("ogImage").setAttribute("content", imageUrl);
     $("twImage").setAttribute("content", imageUrl);
   }
+}
+
+/* ============ SEO: JSON-LD (schema.org) ============ */
+const SITE_URL = "https://triplea-lab.github.io/musimlab/";
+
+function canonicalUrl(){
+  return window.location.origin + window.location.pathname + window.location.search;
+}
+function toISODate(d){
+  if(!d) return "";
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function plainText(v){
+  return String(v||"").replace(/\s+/g," ").trim();
+}
+function setJsonLd(id, obj){
+  const old = document.getElementById(id);
+  if(old) old.remove();
+  if(!obj) return;
+  const s = document.createElement("script");
+  s.type = "application/ld+json";
+  s.id = id;
+  s.textContent = JSON.stringify(obj);
+  document.head.appendChild(s);
+}
+function breadcrumbLd(name){
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Musim Lab", "item": SITE_URL },
+      { "@type": "ListItem", "position": 2, "name": name, "item": canonicalUrl() }
+    ]
+  };
+}
+function eventSchema(e, images, start, end){
+  const negeri = String(e["Negeri"] || "").trim();
+  const loc = String(e["Location"] || "").trim();
+  const address = { "@type": "PostalAddress", "addressCountry": "MY" };
+  if(loc) address.streetAddress = loc;
+  if(negeri){ address.addressLocality = negeri; address.addressRegion = negeri; }
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "Event",
+    "name": String(e["Event Name"] || "Event"),
+    "url": canonicalUrl(),
+    "description": plainText(e["Short Description"] || e["Description"] || "").substring(0, 500),
+    "startDate": toISODate(start),
+    "eventStatus": "https://schema.org/EventScheduled",
+    "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+    "inLanguage": "ms-MY",
+    "location": {
+      "@type": "Place",
+      "name": loc || negeri || "Malaysia",
+      "address": address
+    },
+    "organizer": { "@type": "Organization", "name": "Musim Lab", "url": SITE_URL }
+  };
+  if(end) schema.endDate = toISODate(end);
+  if(images && images.length) schema.image = images.length === 1 ? images[0] : images.slice(0, 5);
+  if(e["Category"]) schema.keywords = String(e["Category"]);
+  return schema;
 }
 
 /* ============ RENDER: EVENT ============ */
@@ -590,6 +660,8 @@ function renderEvent(e){
     (syn || "").substring(0, 150),
     images[0] || ""
   );
+  setJsonLd("eventSchema", eventSchema(e, images, start, end));
+  setJsonLd("breadcrumbSchema", breadcrumbLd(String(e["Event Name"] || "Event")));
 
   let html = `
     ${buildCarousel(images, info.icon)}
@@ -657,6 +729,7 @@ function renderSeason(s){
     (desc || "").substring(0, 150),
     ""
   );
+  setJsonLd("breadcrumbSchema", breadcrumbLd(String(s["Season Name"] || "Musim")));
 
   let html = `
     <div class="season-hero" style="background:linear-gradient(135deg,${colorSoft},${colorLighter})">
@@ -706,6 +779,7 @@ function renderNews(n){
     (n["Body"] || "").substring(0, 150),
     images[0] || ""
   );
+  setJsonLd("breadcrumbSchema", breadcrumbLd(String(n["Title"] || "Berita")));
 
   let html = "";
 

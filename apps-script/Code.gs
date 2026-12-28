@@ -1,6 +1,17 @@
 /****************************************************
  * MUSIMLAB API
- * Code.gs v7.0 — Keselamatan diperketat
+ * Code.gs v7.2 — Cache + getBootstrap
+ *
+ * Apa yang berubah dari v7.1:
+ * - Semua bacaan awam (GET) dicache 5 minit dalam CacheService
+ *   (nilai besar dipecah kepada chunk 90KB). Kunci cache ikut
+ *   "generation" — setiap tulisan admin/ejen menaikkan generation,
+ *   jadi cache lama terus tak dipakai (tiada data basi selepas edit).
+ * - Action baru: getBootstrap — pulangkan events, seasons, holidays,
+ *   news, items, eventItems, seasonItems, newsItems dalam SATU
+ *   permintaan. Laman index cukup 1 fetch (dulu 8 fetch berurutan).
+ *   Setiap bahagian tetap diambil dari cache masing-masing.
+ * - Borang/admin tidak berubah. POST (admin) tidak dicache.
  *
  * Apa yang berubah dari v6.0:
  * - API_TOKEN dibuang sepenuhnya. Token lama tak berguna lagi.
@@ -77,6 +88,136 @@ const READ_ACTIONS = [
   "getNewsItems", "getAllEventItems", "getAllSeasonItems", "getAllNewsItems"
 ];
 
+/****************************************************
+ * CACHE BACA (v7.2)
+ * - CacheService (script cache), TTL 5 minit.
+ * - Nilai > 100KB dipecahkan kepada beberapa chunk (had CacheService).
+ * - Kunci ikut generation: bumpCacheGen_() selepas setiap tulisan.
+ ****************************************************/
+const CACHE_TTL_SECONDS = 300;
+const CACHE_CHUNK_CHARS = 90000;
+const CACHE_MAX_CHUNKS = 6;
+const CACHE_GEN_KEY = "ML_CACHE_GEN";
+
+const BOOTSTRAP_PARTS = [
+  ["events", "getEvents"],
+  ["seasons", "getSeasons"],
+  ["holidays", "getHolidays"],
+  ["news", "getNews"],
+  ["items", "getItems"],
+  ["eventItems", "getAllEventItems"],
+  ["seasonItems", "getAllSeasonItems"],
+  ["newsItems", "getAllNewsItems"]
+];
+
+function getCacheGen_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    let gen = cache.get(CACHE_GEN_KEY);
+    if (!gen) {
+      gen = "1";
+      cache.put(CACHE_GEN_KEY, gen, 21600);
+    }
+    return gen;
+  } catch (err) {
+    return "1";
+  }
+}
+
+function bumpCacheGen_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const gen = parseInt(cache.get(CACHE_GEN_KEY) || "1", 10) || 1;
+    cache.put(CACHE_GEN_KEY, String(gen + 1), 21600);
+  } catch (err) {
+    console.warn("bumpCacheGen:", err);
+  }
+}
+
+function cacheHash_(text) {
+  if (!text) return "0";
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ((b & 0xff) + 0x100).toString(16).slice(1); }).join("");
+}
+
+function cacheKeyFor_(action, p) {
+  const skip = { action: 1, t: 1 };
+  const parts = [];
+  Object.keys(p || {}).sort().forEach(function (k) {
+    if (skip[k]) return;
+    parts.push(k + "=" + String(p[k]));
+  });
+  return "ml|c" + getCacheGen_() + "|" + action + "|" + cacheHash_(parts.join("&"));
+}
+
+function cacheGetText_(key) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const n = parseInt(cache.get(key + "|n") || "0", 10);
+    if (!n || n < 1) return null;
+    const keys = [];
+    for (let i = 0; i < n; i++) keys.push(key + "|" + i);
+    const found = cache.getAll(keys);
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const part = found[key + "|" + i];
+      if (part === undefined || part === null) return null;
+      out += part;
+    }
+    return out;
+  } catch (err) {
+    return null;
+  }
+}
+
+function cachePutText_(key, text) {
+  try {
+    if (!text || text.length > CACHE_CHUNK_CHARS * CACHE_MAX_CHUNKS) return false;
+    const cache = CacheService.getScriptCache();
+    const n = Math.max(1, Math.ceil(text.length / CACHE_CHUNK_CHARS));
+    const obj = {};
+    for (let i = 0; i < n; i++) {
+      obj[key + "|" + i] = text.substring(i * CACHE_CHUNK_CHARS, (i + 1) * CACHE_CHUNK_CHARS);
+    }
+    cache.putAll(obj, CACHE_TTL_SECONDS);
+    cache.put(key + "|n", String(n), CACHE_TTL_SECONDS);
+    return true;
+  } catch (err) {
+    console.warn("cachePutText:", err);
+    return false;
+  }
+}
+
+// Baca action awam melalui cache. Pulangkan teks JSON (string).
+function cachedReadText_(action, p) {
+  const key = cacheKeyFor_(action, p);
+  const hit = cacheGetText_(key);
+  if (hit !== null) return hit;
+  const text = runRead(action, p || {}, false).getContent();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && parsed.success) cachePutText_(key, text);
+  } catch (err) { /* bukan JSON — jangan cache */ }
+  return text;
+}
+
+// Satu permintaan untuk semua data awam yang diperlukan index.html.
+function getBootstrap(p) {
+  p = p || {};
+  const data = {};
+  BOOTSTRAP_PARTS.forEach(function (pair) {
+    let arr = [];
+    try {
+      const parsed = JSON.parse(cachedReadText_(pair[1], p));
+      if (parsed && parsed.success && Array.isArray(parsed.data)) arr = parsed.data;
+    } catch (err) {
+      console.warn("bootstrap " + pair[1] + ":", err);
+    }
+    data[pair[0]] = arr;
+  });
+  return successResponse("Bootstrap loaded.", data);
+}
+
 function runRead(action, p, isAdmin) {
   p = p || {};
   switch (action) {
@@ -145,10 +286,13 @@ function doGet(e) {
   try {
     const p = (e && e.parameter) || {};
     const action = clean(p.action) || "getEvents";
+    if (action === "getBootstrap") return getBootstrap(p);
     if (READ_ACTIONS.indexOf(action) === -1) {
       return errorResponse("Action tidak dikenali.");
     }
-    return runRead(action, p, false);
+    return ContentService
+      .createTextOutput(cachedReadText_(action, p))
+      .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     console.error("GET Error:", err);
     return errorResponse("Ralat server. Cuba lagi.");
@@ -199,6 +343,11 @@ function doPost(e) {
     try {
       const result = runWrite(action, data);
       if (result === null) return errorResponse("Action tidak dikenali: " + action);
+      // Data berubah -> cache lama tak dipakai lagi
+      try {
+        const parsed = JSON.parse(result.getContent());
+        if (parsed && parsed.success) bumpCacheGen_();
+      } catch (err) { /* abaikan */ }
       return result;
     } finally {
       lock.releaseLock();
