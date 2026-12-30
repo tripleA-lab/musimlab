@@ -77,6 +77,18 @@ main{max-width:760px;margin:0 auto;padding:0 0 100px}
 
 /* ACTIONS */
 .detail-actions{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+
+/* INFO PANTAS: Harga / Masa mula / Tarikh tutup pendaftaran */
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 20px}
+.info-card{background:#fff;border:1px solid #ececf0;border-radius:14px;padding:12px 14px}
+.info-card .ic{font-size:16px;line-height:1;margin-bottom:6px}
+.info-card .lbl{font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#8a8a94;margin-bottom:3px}
+.info-card .val{font-size:15px;font-weight:800;color:#171717;line-height:1.35}
+.info-card .sub{font-size:11px;font-weight:700;color:#8a8a94;margin-top:3px}
+.info-card.free{border-color:#bbf7d0;background:#f0fdf4}
+.info-card.free .val{color:#15803d}
+.info-card.closed{border-color:#fecaca;background:#fef2f2}
+.info-card.closed .val{color:#b91c1c}
 .action-btn{flex:1;min-width:calc(50% - 4px);padding:13px 14px;border-radius:12px;font-size:13px;font-weight:700;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:.15s;text-decoration:none;font-family:inherit}
 .action-btn:active{transform:scale(.96)}
 .action-btn.primary{background:#171717;color:#fff}
@@ -243,6 +255,22 @@ function parseDate(value){
 
 function sameDate(a,b){return a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
 function formatDate(d){if(!d) return "";return `${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;}
+
+/* "05:30" -> "5:30 pagi" (24j kekal dipapar dalam JSON-LD) */
+function formatTimeBM(hhmm){
+  const m = String(hhmm||"").trim().match(/^(\d{1,2})[:.](\d{2})/);
+  if(!m) return String(hhmm||"");
+  const h = parseInt(m[1],10);
+  const ap = h < 12 ? "pagi" : (h < 14 ? "tengah hari" : (h < 19 ? "petang" : "malam"));
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m[2]} ${ap}`;
+}
+function isFreePrice(p){ return /^(percuma|free|rm\s*0+(\.0+)?|0)$/i.test(String(p||"").trim()); }
+function daysUntil(d){
+  if(!d) return null;
+  const today = new Date(); today.setHours(0,0,0,0);
+  return Math.round((d - today) / 86400000);
+}
 
 function driveToDirect(url){
   if(!url) return "";
@@ -440,7 +468,7 @@ async function shareItem(){
     const locLine = [currentItem["Location"], currentItem["Negeri"]].filter(Boolean).join(", ");
     title = currentItem["Event Name"] || "";
     text = `${title} — ${formatDate(start)}${locLine ? " • " + locLine : ""}`;
-    url = window.location.href;
+    url = canonicalUrl();
   } else if(currentType === "season"){
     title = currentItem["Season Name"] || "";
     text = `${title} — Musim aktif di Malaysia`;
@@ -578,9 +606,19 @@ function updateMeta(title, description, imageUrl){
 
 /* ============ SEO: JSON-LD (schema.org) ============ */
 const SITE_URL = "https://triplea-lab.github.io/musimlab/";
+let eventSlugs = {};        // { Event ID: slug } — halaman statik (events/slugs.json)
+let canonicalOverride = ""; // canonical ke halaman statik bila wujud
 
+async function loadSlugs(){
+  try{
+    const r = await fetch("events/slugs.json?t=" + Date.now());
+    if(!r.ok) return;
+    const m = await r.json();
+    if(m && typeof m === "object") eventSlugs = m;
+  }catch(e){ /* guna event.html?id= */ }
+}
 function canonicalUrl(){
-  return window.location.origin + window.location.pathname + window.location.search;
+  return canonicalOverride || (window.location.origin + window.location.pathname + window.location.search);
 }
 function toISODate(d){
   if(!d) return "";
@@ -635,6 +673,36 @@ function eventSchema(e, images, start, end){
   if(end) schema.endDate = toISODate(end);
   if(images && images.length) schema.image = images.length === 1 ? images[0] : images.slice(0, 5);
   if(e["Category"]) schema.keywords = String(e["Category"]);
+
+  // Masa mula (jika ada) -> startDate dengan waktu waktu Malaysia
+  const masa = String(e["Masa Mula"] || "").trim();
+  if(masa && /^\d{1,2}[:.]\d{2}/.test(masa) && schema.startDate){
+    const hm = masa.replace(".", ":").match(/^(\d{1,2}):(\d{2})/);
+    schema.startDate = schema.startDate + "T" + (hm[1].length === 1 ? "0" + hm[1] : hm[1]) + ":" + hm[2] + ":00+08:00";
+  }
+
+  // Harga -> offers (Google perlukan ini untuk rich result event)
+  const harga = String(e["Harga"] || "").trim();
+  if(harga){
+    const offer = { "@type": "Offer", "priceCurrency": "MYR", "url": String(e["Official Link"] || "").trim() || canonicalUrl() };
+    let price = null;
+    if(isFreePrice(harga)) price = "0";
+    else {
+      const n = harga.match(/\d+(?:[.,]\d+)?/);
+      if(n) price = n[0].replace(",", ".");
+    }
+    if(price !== null){
+      offer.price = price;
+      const tutup = parseDate(e["Tarikh Tutup"]);
+      if(tutup){
+        offer.validThrough = toISODate(tutup) + "T23:59:59+08:00";
+        offer.availability = daysUntil(tutup) < 0 ? "https://schema.org/SoldOut" : "https://schema.org/InStock";
+      } else {
+        offer.availability = "https://schema.org/InStock";
+      }
+      schema.offers = offer;
+    }
+  }
   return schema;
 }
 
@@ -654,6 +722,47 @@ function renderEvent(e){
   const isSaved = savedIds.includes(e["Event ID"]);
   const { dateMain, dateSub } = buildDateRange(start, end);
   const locLine = [e["Location"], e["Negeri"]].filter(Boolean).join(", ");
+
+  // Canonical ke halaman statik (SEO + pratonton kongsi) bila slug wujud
+  canonicalOverride = "";
+  const slug = eventSlugs[String(e["Event ID"] || "")];
+  if(slug){
+    try{ canonicalOverride = new URL("events/" + slug + ".html", window.location.href).href; }
+    catch(err){ canonicalOverride = ""; }
+  }
+
+  // Medan pantas (v7.3): Harga, Masa Mula, Tarikh Tutup Pendaftaran
+  const harga = String(e["Harga"] || "").trim();
+  const masa = String(e["Masa Mula"] || "").trim();
+  const tutup = parseDate(e["Tarikh Tutup"]);
+  const tutupDays = daysUntil(tutup);
+  let infoHtml = "";
+  if(harga || masa || tutup){
+    let cards = "";
+    if(harga){
+      const free = isFreePrice(harga);
+      cards += `<div class="info-card${free ? " free" : ""}">
+        <div class="ic">💰</div><div class="lbl">Harga</div>
+        <div class="val">${escapeHtml(free ? "PERCUMA" : harga)}</div>
+      </div>`;
+    }
+    if(masa){
+      cards += `<div class="info-card">
+        <div class="ic">🕐</div><div class="lbl">Masa mula</div>
+        <div class="val">${escapeHtml(formatTimeBM(masa))}</div>
+      </div>`;
+    }
+    if(tutup){
+      const closed = tutupDays !== null && tutupDays < 0;
+      const sub = closed ? "Pendaftaran ditutup" : (tutupDays === 0 ? "Tutup hari ini" : `${tutupDays} hari lagi`);
+      cards += `<div class="info-card${closed ? " closed" : ""}">
+        <div class="ic">⏳</div><div class="lbl">Tutup pendaftaran</div>
+        <div class="val">${escapeHtml(formatDate(tutup))}</div>
+        <div class="sub">${escapeHtml(sub)}</div>
+      </div>`;
+    }
+    infoHtml = `<div class="info-grid">${cards}</div>`;
+  }
 
   updateMeta(
     e["Event Name"] || "Event",
@@ -679,6 +788,8 @@ function renderEvent(e){
       <h1 class="detail-title">${escapeHtml(e["Event Name"] || "Event")}</h1>
       ${locLine ? `<div class="detail-meta">📍 ${escapeHtml(locLine)}</div>` : ""}
       <div class="detail-synopsis">${escapeHtml(syn)}</div>
+
+      ${infoHtml}
 
       <div class="detail-actions">
         <button class="action-btn ${isSaved ? "success" : "secondary"}" onclick="toggleSave('${e["Event ID"]}', this)">
@@ -717,6 +828,7 @@ function renderEvent(e){
 function renderSeason(s){
   currentItem = s;
   currentType = "season";
+  canonicalOverride = "";
 
   const icon = s["Icon"] || "🌧️";
   const color = s["Color"] || "#6366f1";
@@ -766,6 +878,7 @@ function renderSeason(s){
 function renderNews(n){
   currentItem = n;
   currentType = "news";
+  canonicalOverride = "";
 
   const sev = getSevInfo(n["Severity"]);
   const images = parseImages(n["Image URL"]);
@@ -856,7 +969,8 @@ async function init(){
   }
 
   try{
-    // Load items dulu (untuk preparation)
+    // Peta slug statik (untuk canonical) + items (untuk preparation)
+    await loadSlugs();
     const itemsRes = await fetchAPI({ action: "getItems" });
     allItems = (itemsRes && itemsRes.success && Array.isArray(itemsRes.data)) ? itemsRes.data : [];
 

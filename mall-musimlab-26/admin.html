@@ -265,6 +265,9 @@ textarea{min-height:110px;resize:vertical}
             </select>
           </div>
           <div class="field"><label>Location / Venue</label><input type="text" id="location"></div>
+          <div class="field"><label>Harga</label><input type="text" id="price" placeholder="cth: Percuma, RM10, RM45–85" maxlength="60"></div>
+          <div class="field"><label>Masa Mula</label><input type="time" id="startTime"></div>
+          <div class="field"><label>Tarikh Tutup Pendaftaran</label><input type="date" id="registrationDeadline"></div>
           <div class="field full"><label>Short Description</label><textarea id="shortDescription" style="min-height:75px"></textarea></div>
         </div>
       </div>
@@ -1282,6 +1285,7 @@ function renderEvents(){
       ? `<span class="badge badge-status">Published</span>` : `<span class="badge badge-draft">Draft</span>`;
     const seasonBadge = seasonName ? `<span class="badge badge-season">${escapeHtml(seasonName)}</span>` : "";
     const negeriBadge = e["Negeri"] ? `<span class="badge badge-negeri">📍 ${escapeHtml(e["Negeri"])}</span>` : "";
+    const priceBadge = e["Harga"] ? `<span class="badge">💰 ${escapeHtml(e["Harga"])}</span>` : "";
     return `
       <div class="event-card">
         <div class="event-main">
@@ -1289,7 +1293,7 @@ function renderEvents(){
           <div class="event-meta">
             <span class="badge">${formatDate(e["Start Date"])}</span>
             <span class="badge">${escapeHtml(e["Category"] || "")}</span>
-            ${negeriBadge}${statusBadge}${seasonBadge}
+            ${negeriBadge}${priceBadge}${statusBadge}${seasonBadge}
           </div>
           <div class="short-description">${escapeHtml(e["Short Description"] || "")}</div>
         </div>
@@ -1615,7 +1619,7 @@ function closeForm(){
 }
 
 function clearForm(){
-  ["eventName","startDate","endDate","category","negeri","location","shortDescription","description","imageUrl","officialLink"].forEach(id => {
+  ["eventName","startDate","endDate","category","negeri","location","price","startTime","registrationDeadline","shortDescription","description","imageUrl","officialLink"].forEach(id => {
     const el = document.getElementById(id);
     if(el) el.value = "";
   });
@@ -1635,6 +1639,9 @@ async function editEvent(eventId){
   document.getElementById("endDate").value = formatDateForInput(e["End Date"]);
   document.getElementById("category").value = e["Category"] || "";
   document.getElementById("location").value = e["Location"] || "";
+  document.getElementById("price").value = e["Harga"] || "";
+  document.getElementById("startTime").value = normalizeTimeInput(e["Masa Mula"] || "");
+  document.getElementById("registrationDeadline").value = formatDateForInput(e["Tarikh Tutup"] || "");
   document.getElementById("shortDescription").value = e["Short Description"] || "";
   document.getElementById("description").value = e["Description"] || "";
   document.getElementById("seasonId").value = e["Season ID"] || "";
@@ -1670,7 +1677,10 @@ async function saveEvent(){
     imageUrl: serializeImageUrls(document.getElementById("imageUrl").value),
     officialLink: document.getElementById("officialLink").value,
     status: document.getElementById("status").value,
-    negeri: document.getElementById("negeri").value
+    negeri: document.getElementById("negeri").value,
+    price: document.getElementById("price").value,
+    startTime: document.getElementById("startTime").value,
+    registrationDeadline: document.getElementById("registrationDeadline").value
   };
   if(!data.eventName.trim()){
     showMessage("Event Name diperlukan.");
@@ -1758,6 +1768,12 @@ function formatDateForInput(value){
   if(isNaN(d)) return "";
   const y = d.getFullYear(), m = String(d.getMonth()+1).padStart(2,"0"), dd = String(d.getDate()).padStart(2,"0");
   return `${y}-${m}-${dd}`;
+}
+function normalizeTimeInput(v){
+  const s = String(v||"").trim().replace(".", ":");
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  if(!m) return "";
+  return String(parseInt(m[1],10)).padStart(2,"0") + ":" + m[2];
 }
 function normalizeImageUrls(raw){
   if(!raw) return "";

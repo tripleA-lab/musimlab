@@ -1429,7 +1429,24 @@ main{max-width:760px;margin:0 auto;padding:14px 12px 120px}
   .weekday-mini{font-size:10px}
 }
 
-
+/* ============ CARIAN & TAPIS (v7.3) ============ */
+.search-bar{background:var(--bg-secondary);border:1px solid var(--border);border-radius:16px;padding:10px;margin:0 0 16px}
+.search-input-wrap{display:flex;align-items:center;gap:8px;background:var(--bg-tertiary);border-radius:12px;padding:8px 12px}
+.search-ic{font-size:14px;flex-shrink:0}
+.search-input-wrap input{flex:1;min-width:0;border:0;background:transparent;color:var(--text);font-family:inherit;font-size:14px;font-weight:600;padding:6px 0;outline:none}
+.search-input-wrap input::placeholder{color:var(--text-mute);font-weight:500}
+.search-clear{display:none;width:24px;height:24px;border-radius:50%;border:0;background:var(--border);color:var(--text-soft);font-size:14px;line-height:1;cursor:pointer;flex-shrink:0}
+.search-clear.show{display:flex;align-items:center;justify-content:center}
+.search-filters{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.search-filters select,.search-filters input[type="month"]{flex:1 1 120px;min-width:0;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:inherit;font-size:12px;font-weight:700;padding:9px 10px;cursor:pointer;appearance:none;-webkit-appearance:none}
+.search-filters select.active,.search-filters input[type="month"].active{border-color:var(--ungu);color:var(--ungu)}
+.search-empty{padding:26px 16px;text-align:center;color:var(--text-mute);font-size:13px;font-weight:600}
+.badge-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.mini-badge{font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;background:var(--bg-tertiary);color:var(--text-soft);letter-spacing:.2px}
+.mini-badge.free{background:#dcfce7;color:#15803d}
+.mini-badge.closed{background:#fee2e2;color:#b91c1c}
+:root[data-theme="dark"] .mini-badge.free{background:rgba(34,197,94,.16);color:#86efac}
+:root[data-theme="dark"] .mini-badge.closed{background:rgba(239,68,68,.16);color:#fca5a5}
 
 </style>
 
@@ -1486,6 +1503,31 @@ main{max-width:760px;margin:0 auto;padding:14px 12px 120px}
     <div class="news-hero" id="newsHero" style="display:none">
       <div class="news-hero-track" id="newsHeroTrack"></div>
       <div class="news-hero-dots" id="newsHeroDots"></div>
+    </div>
+
+    <!-- CARIAN & TAPIS -->
+    <div class="search-bar" role="search">
+      <div class="search-input-wrap">
+        <span class="search-ic">🔍</span>
+        <input type="search" id="searchInput" placeholder="Cari event, tempat atau negeri…" aria-label="Cari event" autocomplete="off" oninput="onSearchInput()">
+        <button type="button" class="search-clear" id="searchClear" aria-label="Kosongkan carian" onclick="clearSearch()">×</button>
+      </div>
+      <div class="search-filters">
+        <select id="filterNegeri" aria-label="Tapis ikut negeri" onchange="onFilterNegeri()">
+          <option value="ALL">📍 Semua Negeri</option>
+        </select>
+        <select id="filterCategory" aria-label="Tapis ikut kategori" onchange="onFilterCategory()">
+          <option value="ALL">🎯 Semua Kategori</option>
+        </select>
+        <select id="filterDate" aria-label="Tapis ikut tarikh" onchange="onFilterDate()">
+          <option value="">📅 Semua Tarikh</option>
+          <option value="this">Bulan ini</option>
+          <option value="next">Bulan depan</option>
+          <option value="3m">3 bulan akan datang</option>
+          <option value="pick">Pilih bulan…</option>
+        </select>
+        <input type="month" id="filterMonth" aria-label="Pilih bulan" style="display:none" onchange="onFilterMonth()">
+      </div>
     </div>
 
     <!-- 2. EVENT AKAN DATANG -->
@@ -1840,6 +1882,7 @@ let allEventItems = [];
 let allSeasonItems = [];
 let allNewsItems = [];
 let holidayData = [];
+let eventSlugs = {};   // { Event ID: slug } dari events/slugs.json (halaman statik)
 let currentDate = new Date();
 let selectedDate = null;
 let previewMode = "next-month";
@@ -1849,6 +1892,9 @@ let selectedSeason = null;
 let selectedNews = null;
 let activeCategory = "ALL";
 let activeNegeri = "ALL";
+let activeSearch = "";
+let activeRange = null;      // { from: Date, to: Date }
+let activeRangeLabel = "";
 let savedIds = JSON.parse(localStorage.getItem("ml_saved") || "[]");
 
 let newsHeroIndex = 0;
@@ -1957,10 +2003,31 @@ function getEventShort(e){return String(e["Short Description"]||e.shortDescripti
 function getEventImg(e){return String(e["Image URL"]||e.imageUrl||"").trim()}
 function getEventLink(e){return String(e["Official Link"]||e.officialLink||"").trim()}
 function getEventId(e){return String(e["Event ID"]||e.eventId||"").trim()}
+function getEventPrice(e){return String(e["Harga"]||e.price||"").trim()}
+function getEventTime(e){return String(e["Masa Mula"]||e.startTime||"").trim()}
+function getEventDeadline(e){return parseDate(e["Tarikh Tutup"]||e.registrationDeadline||"")}
+function isFreePrice(p){return /^(percuma|free|rm\s*0+(\.0+)?|0)$/i.test(String(p||"").trim())}
+function deadlinePassed(e){
+  const d = getEventDeadline(e);
+  if(!d) return false;
+  const today = new Date(); today.setHours(0,0,0,0);
+  return d < today;
+}
 
 function eventMatchesFilter(e){
   if(activeCategory !== "ALL" && normalise(getEventCat(e)) !== normalise(activeCategory)) return false;
   if(activeNegeri !== "ALL" && getEventNegeri(e) !== activeNegeri) return false;
+  if(activeSearch){
+    const q = normalise(activeSearch);
+    const hay = normalise([getEventName(e), getEventLoc(e), getEventNegeri(e), getEventCat(e), getEventShort(e), getEventDesc(e)].join(" "));
+    if(hay.indexOf(q) === -1) return false;
+  }
+  if(activeRange){
+    const s = getEventStart(e);
+    if(!s) return false;
+    const en = getEventEnd(e) || s;
+    if(en < activeRange.from || s > activeRange.to) return false;
+  }
   return true;
 }
 
@@ -2244,11 +2311,12 @@ function renderUpcomingEvents(){
   const upcoming = getUpcomingEvents(UPCOMING_MAX);
 
   if(!upcoming.length){
+    const filtered = activeCategory !== "ALL" || activeNegeri !== "ALL" || activeSearch || activeRange;
     scroll.innerHTML = `
       <div class="upcoming-empty">
-        <div class="emoji">🌿</div>
-        <div class="msg">Takde event akan datang</div>
-        <div class="sub">Check balik nanti!</div>
+        <div class="emoji">${filtered ? "🔍" : "🌿"}</div>
+        <div class="msg">${filtered ? "Takde event padan" : "Takde event akan datang"}</div>
+        <div class="sub">${filtered ? "<a onclick=\"clearFilter()\" style=\"color:var(--ungu);font-weight:800;cursor:pointer\">Kosongkan tapisan</a>" : "Check balik nanti!"}</div>
       </div>
     `;
     dotsWrap.innerHTML = "";
@@ -2282,6 +2350,16 @@ function renderUpcomingEvents(){
     const loc = getEventLoc(e) || getEventNegeri(e) || "";
     const desc = getEventShort(e) || getEventDesc(e) || "";
 
+    const price = getEventPrice(e);
+    const closed = deadlinePassed(e);
+    let badges = "";
+    if(price || closed){
+      badges = `<div class="badge-row">
+        ${price ? `<span class="mini-badge${isFreePrice(price) ? " free" : ""}">${escapeHtml(isFreePrice(price) ? "PERCUMA" : price)}</span>` : ""}
+        ${closed ? `<span class="mini-badge closed">Pendaftaran ditutup</span>` : ""}
+      </div>`;
+    }
+
     let imgHtml;
     if(imgSrc){
       imgHtml = `<img src="${escapeHtml(imgSrc)}" alt="" loading="lazy"
@@ -2305,6 +2383,7 @@ function renderUpcomingEvents(){
           <div class="upcoming-title">${escapeHtml(getEventName(e))}</div>
           ${dateRange ? `<div class="upcoming-meta"><span class="meta-icon">📅</span>${escapeHtml(dateRange)}</div>` : ""}
           ${loc ? `<div class="upcoming-meta"><span class="meta-icon">📍</span>${escapeHtml(loc)}</div>` : ""}
+          ${badges}
           ${desc ? `<div class="upcoming-desc">${escapeHtml(desc)}</div>` : ""}
         </div>
       </div>
@@ -2502,18 +2581,128 @@ function updateFilterChip(){
   const chip = $("filterChip");
   const txt = $("filterChipText");
   const parts = [];
+  if(activeSearch) parts.push(`🔍 "${activeSearch}"`);
   if(activeCategory !== "ALL") parts.push(activeCategory);
   if(activeNegeri !== "ALL") parts.push("📍 " + activeNegeri);
+  if(activeRangeLabel) parts.push("📅 " + activeRangeLabel);
   if(parts.length === 0){ chip.classList.remove("show"); }
   else { chip.classList.add("show"); txt.textContent = parts.join(" • "); }
 }
 
-function clearFilter(){
-  activeCategory = "ALL"; activeNegeri = "ALL";
+/* --- Carian teks --- */
+let searchDebounce = null;
+function onSearchInput(){
+  const el = $("searchInput");
+  activeSearch = el ? el.value.trim() : "";
+  const btn = $("searchClear");
+  if(btn) btn.classList.toggle("show", !!activeSearch);
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(applyFilters, 120);
+}
+function clearSearch(){
+  const el = $("searchInput");
+  if(el) el.value = "";
+  activeSearch = "";
+  const btn = $("searchClear");
+  if(btn) btn.classList.remove("show");
+  applyFilters();
+}
+
+/* --- Tapis negeri / kategori --- */
+function initFilterControls(){
+  const selN = $("filterNegeri");
+  if(selN && selN.options.length <= 1){
+    NEGERI_LIST.forEach(n => {
+      const o = document.createElement("option");
+      o.value = n.name; o.textContent = n.emoji + " " + n.name;
+      selN.appendChild(o);
+    });
+  }
+  const selC = $("filterCategory");
+  if(selC && selC.options.length <= 1){
+    CATEGORIES.forEach(c => {
+      const o = document.createElement("option");
+      o.value = c.name; o.textContent = c.icon + " " + c.name;
+      selC.appendChild(o);
+    });
+  }
+}
+function onFilterNegeri(){
+  const v = $("filterNegeri").value;
+  activeNegeri = v || "ALL";
+  syncFilterControls();
+  applyFilters();
+}
+function onFilterCategory(){
+  const v = $("filterCategory").value;
+  activeCategory = v || "ALL";
+  syncFilterControls();
+  applyFilters();
+}
+
+/* --- Tapis tarikh --- */
+function onFilterDate(){
+  const sel = $("filterDate");
+  const monthEl = $("filterMonth");
+  const v = sel.value;
+  activeRange = null; activeRangeLabel = "";
+  if(v === "pick"){
+    if(monthEl){ monthEl.style.display = "block"; monthEl.classList.add("active"); }
+    return;
+  }
+  if(monthEl){ monthEl.style.display = "none"; monthEl.classList.remove("active"); }
+  const now = new Date();
+  if(v === "this"){
+    activeRange = { from: new Date(now.getFullYear(), now.getMonth(), 1), to: new Date(now.getFullYear(), now.getMonth()+1, 0, 23,59,59) };
+    activeRangeLabel = monthNames[now.getMonth()] + " " + now.getFullYear();
+  } else if(v === "next"){
+    activeRange = { from: new Date(now.getFullYear(), now.getMonth()+1, 1), to: new Date(now.getFullYear(), now.getMonth()+2, 0, 23,59,59) };
+    const d = new Date(now.getFullYear(), now.getMonth()+1, 1);
+    activeRangeLabel = monthNames[d.getMonth()] + " " + d.getFullYear();
+  } else if(v === "3m"){
+    activeRange = { from: new Date(now.getFullYear(), now.getMonth(), now.getDate()), to: new Date(now.getFullYear(), now.getMonth()+3, 0, 23,59,59) };
+    activeRangeLabel = "3 bulan akan datang";
+  }
+  sel.classList.toggle("active", !!activeRange);
+  applyFilters();
+}
+function onFilterMonth(){
+  const el = $("filterMonth");
+  const v = el ? el.value : "";
+  const sel = $("filterDate");
+  if(!v){ activeRange = null; activeRangeLabel = ""; }
+  else {
+    const [yy, mm] = v.split("-").map(Number);
+    activeRange = { from: new Date(yy, mm-1, 1), to: new Date(yy, mm, 0, 23,59,59) };
+    activeRangeLabel = monthNames[mm-1] + " " + yy;
+  }
+  if(sel) sel.classList.toggle("active", !!activeRange);
+  applyFilters();
+}
+
+function syncFilterControls(){
+  const selN = $("filterNegeri"); if(selN && selN.value !== activeNegeri) selN.value = activeNegeri;
+  const selC = $("filterCategory"); if(selC && selC.value !== activeCategory) selC.value = activeCategory;
+  if(selN) selN.classList.toggle("active", activeNegeri !== "ALL");
+  if(selC) selC.classList.toggle("active", activeCategory !== "ALL");
+}
+
+function applyFilters(){
   updateFilterChip();
   renderCalendar();
   renderPreview();
   renderUpcomingEvents();
+}
+
+function clearFilter(){
+  activeCategory = "ALL"; activeNegeri = "ALL";
+  activeSearch = ""; activeRange = null; activeRangeLabel = "";
+  const si = $("searchInput"); if(si) si.value = "";
+  const sc = $("searchClear"); if(sc) sc.classList.remove("show");
+  const selD = $("filterDate"); if(selD){ selD.value = ""; selD.classList.remove("active"); }
+  const mo = $("filterMonth"); if(mo){ mo.value = ""; mo.style.display = "none"; mo.classList.remove("active"); }
+  syncFilterControls();
+  applyFilters();
   switchTab("calendar");
 }
 
@@ -2626,6 +2815,7 @@ function openEventDetail(id){
   if(link){
     html += `<a href="${escapeHtml(link)}" target="_blank" rel="noopener" class="action-btn primary full" style="margin-bottom:10px">🔗 Official Website</a>`;
   }
+  html += `<a href="${escapeHtml(eventPageUrl(id))}" class="action-btn secondary full" style="margin-bottom:10px">🔗 Buka halaman event</a>`;
   html += `<div id="affiliateContainer_${id}"></div>`;
   $("detailSheetContent").innerHTML = html;
   openSheet("detailSheet");
@@ -3021,8 +3211,7 @@ $("shareBtn").addEventListener("click", async () => {
   const start = getEventStart(e);
   const locLine = [getEventLoc(e), getEventNegeri(e)].filter(Boolean).join(", ");
   const text = `${getEventName(e)} — ${formatDate(start)}${locLine ? ` • ${locLine}` : ""}`;
-  const base = window.location.href.replace(/\/[^\/]*$/, "/");
-  const url = base + "event.html?id=" + encodeURIComponent(id);
+  const url = eventPageAbsoluteUrl(id);
   if(navigator.share){
     try{await navigator.share({ title: getEventName(e), text: text, url: url });}
     catch(err){if(err.name !== "AbortError") console.error(err);}
@@ -3136,7 +3325,7 @@ function renderExplore(){
     </button>`;
   }).join("");
 }
-function pickCategory(cat){ activeCategory = cat; activeNegeri = "ALL"; updateFilterChip(); renderCalendar(); renderPreview(); renderUpcomingEvents(); switchTab("calendar"); }
+function pickCategory(cat){ activeCategory = cat; activeNegeri = "ALL"; syncFilterControls(); updateFilterChip(); renderCalendar(); renderPreview(); renderUpcomingEvents(); switchTab("calendar"); }
 
 function renderNegeri(){
   const grid = $("negeriGrid");
@@ -3149,7 +3338,7 @@ function renderNegeri(){
     </button>`;
   }).join("");
 }
-function pickNegeri(name){ activeNegeri = name; activeCategory = "ALL"; updateFilterChip(); renderCalendar(); renderPreview(); renderUpcomingEvents(); switchTab("calendar"); }
+function pickNegeri(name){ activeNegeri = name; activeCategory = "ALL"; syncFilterControls(); updateFilterChip(); renderCalendar(); renderPreview(); renderUpcomingEvents(); switchTab("calendar"); }
 
 /* ============ SEASONS ============ */
 async function loadSeasons(){
@@ -3383,6 +3572,25 @@ function escapeHtml(v){
   return String(v||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");
 }
 
+/* Halaman statik per-event (SEO + pratonton kongsi).
+   Kalau belum dijana, jatuh balik ke event.html?id= */
+async function loadSlugs(){
+  try{
+    const r = await fetch("events/slugs.json?t=" + Date.now());
+    if(!r.ok) return;
+    const m = await r.json();
+    if(m && typeof m === "object") eventSlugs = m;
+  }catch(e){ /* guna event.html?id= */ }
+}
+function eventPageUrl(id){
+  const slug = eventSlugs[id];
+  return slug ? ("events/" + slug + ".html") : ("event.html?id=" + encodeURIComponent(id));
+}
+function eventPageAbsoluteUrl(id){
+  const base = window.location.href.replace(/\/[^\/]*$/, "/");
+  return base + eventPageUrl(id);
+}
+
 /* ============ LOAD ============ */
 /* getBootstrap = satu permintaan untuk semua data (API v7.2).
    Kalau server belum ada action ini, jatuh balik ke cara lama. */
@@ -3558,6 +3766,8 @@ function dismissPWA(){
 
 updateSavedCount();
 checkDeepLink();
+initFilterControls();
+loadSlugs();
 
 loadBootstrap().then(ok => {
   if(ok){

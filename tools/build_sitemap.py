@@ -9,6 +9,7 @@ walaupun tanpa menjalankan JavaScript. Jalankan semula bila banyak event
 baharu ditambah (atau letak dalam cron/skrip).
 """
 import json
+import os
 import sys
 import urllib.request
 from datetime import date
@@ -46,10 +47,23 @@ def url_entry(loc, lastmod_value, changefreq, priority):
     return "\n".join(parts)
 
 
+def load_slugs():
+    """Peta Event ID -> slug dari tools/build_event_pages.py (halaman statik)."""
+    path = os.path.join("events", "slugs.json")
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
 def main():
     events = get("getEvents")
     seasons = get("getSeasons")
     news = get("getNews")
+    slugs = load_slugs()
 
     entries = [url_entry(BASE, TODAY, "daily", "1.0")]
 
@@ -60,7 +74,9 @@ def main():
         eid = str(e.get("Event ID") or "").strip()
         if not eid:
             continue
-        entries.append(url_entry(BASE + "event.html?id=" + eid, lastmod(e), "weekly", "0.8"))
+        slug = slugs.get(eid)
+        loc = (BASE + "events/" + slug + ".html") if slug else (BASE + "event.html?id=" + eid)
+        entries.append(url_entry(loc, lastmod(e), "weekly", "0.8"))
         n_events += 1
 
     n_seasons = 0

@@ -1,6 +1,15 @@
 /****************************************************
  * MUSIMLAB API
- * Code.gs v7.2 — Cache + getBootstrap
+ * Code.gs v7.3 — Cache + getBootstrap + medan Harga/Masa/Tarikh tutup
+ *
+ * Apa yang berubah dari v7.2:
+ * - Tiga medan baru untuk Events: kolum P "Harga", Q "Masa Mula",
+ *   R "Tarikh Tutup Pendaftaran". getEvents memulangkan "Harga",
+ *   "Masa Mula", "Tarikh Tutup" (kosong jika belum diisi).
+ * - addEvent/updateEvent terima price, startTime (HH:MM), registrationDeadline
+ *   (YYYY-MM-DD). Tajuk kolum ditambah automatik bila menulis.
+ * - Fungsi setupEventColumns() boleh dijalankan sekali dari editor
+ *   untuk tambah tajuk kolum P..R tanpa menunggu tulisan pertama.
  *
  * Apa yang berubah dari v7.1:
  * - Semua bacaan awam (GET) dicache 5 minit dalam CacheService
@@ -696,13 +705,43 @@ function replaceMappings(sheetName, ownerId, itemIds) {
  * EVENTS
  ****************************************************/
 const EVENT_STATUS = ["Published", "Draft"];
+// Kolum 16..18 (P, Q, R) — tajuk ditambah automatik bila menulis.
+const EVENT_EXTRA_HEADERS = ["Harga", "Masa Mula", "Tarikh Tutup Pendaftaran"];
+const EVENT_BASE_COLS = 15;
+
+/** Pastikan kolum P..R ada tajuk. Panggil sebelum menulis event. */
+function ensureEventHeaders_(sheet) {
+  try {
+    const lastCol = sheet.getMaxColumns();
+    if (lastCol < EVENT_BASE_COLS + EVENT_EXTRA_HEADERS.length) {
+      sheet.insertColumnsAfter(lastCol, EVENT_BASE_COLS + EVENT_EXTRA_HEADERS.length - lastCol);
+    }
+    const range = sheet.getRange(1, EVENT_BASE_COLS + 1, 1, EVENT_EXTRA_HEADERS.length);
+    const current = range.getValues()[0].map(function (v) { return clean(v); });
+    const want = EVENT_EXTRA_HEADERS;
+    let dirty = false;
+    for (let i = 0; i < want.length; i++) {
+      if (!current[i]) { current[i] = want[i]; dirty = true; }
+    }
+    if (dirty) range.setValues([current]);
+  } catch (err) {
+    console.warn("ensureEventHeaders:", err);
+  }
+}
+
+/** Boleh dijalankan sekali dari editor Apps Script. */
+function setupEventColumns() {
+  ensureEventHeaders_(getSheet(SHEET_EVENTS));
+  return "Kolum Harga / Masa Mula / Tarikh Tutup Pendaftaran siap.";
+}
 
 function getEvents(isAdmin) {
   const sheet = getSheet(SHEET_EVENTS);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return successResponse("Events loaded.", []);
 
-  const values = sheet.getRange(2, 1, lastRow - 1, 15).getValues();
+  const cols = Math.max(EVENT_BASE_COLS, Math.min(sheet.getLastColumn(), EVENT_BASE_COLS + EVENT_EXTRA_HEADERS.length));
+  const values = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
 
   const events = values
     .filter(row => clean(row[0]) !== "" || clean(row[1]) !== "")
@@ -722,10 +761,24 @@ function getEvents(isAdmin) {
       "Status": row[11],
       "Created": row[12],
       "Updated": row[13],
-      "Negeri": row[14]
+      "Negeri": row[14],
+      "Harga": row[15] === undefined ? "" : row[15],
+      "Masa Mula": row[16] === undefined ? "" : row[16],
+      "Tarikh Tutup": row[17] === undefined ? "" : row[17]
     }));
 
   return successResponse("Events loaded.", events);
+}
+
+/** Masa mula: terima 5.30, 5:30, 05:30 → "05:30". Kosong dibenarkan. */
+function timeStr(value, label) {
+  const s = txt(value, 20, label);
+  if (!s) return "";
+  const m = s.replace("pagi", "").replace("petang", "").replace("malam", "").trim().match(/^(\d{1,2})[.:](\d{2})$/);
+  if (!m) throw badInput(label + " mesti format HH:MM (contoh 05:30).");
+  const h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
+  if (h > 23 || mi > 59) throw badInput(label + " tidak sah.");
+  return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
 }
 
 function eventFields(data) {
@@ -744,29 +797,43 @@ function eventFields(data) {
   ];
 }
 
+/** Kolum P..R: Harga, Masa Mula, Tarikh Tutup Pendaftaran. */
+function eventExtraFields(data) {
+  return [
+    txt(data.price, LIMITS.small, "Harga"),
+    timeStr(data.startTime, "Masa Mula"),
+    dateStr(data.registrationDeadline, "Tarikh Tutup Pendaftaran", false)
+  ];
+}
+
 function addEvent(data) {
   const sheet = getSheet(SHEET_EVENTS);
+  ensureEventHeaders_(sheet);
   const f = eventFields(data);
+  const extra = eventExtraFields(data);
   const negeri = txt(data.negeri, LIMITS.small, "Negeri");
   const eventId = generateId("EVT");
   const created = nowISO();
 
-  appendSafe(sheet, [eventId].concat(f, [created, created, negeri]));
+  appendSafe(sheet, [eventId].concat(f, [created, created, negeri], extra));
   return successResponse("Event berjaya ditambah.", { eventId: eventId });
 }
 
 function updateEvent(data) {
   const sheet = getSheet(SHEET_EVENTS);
+  ensureEventHeaders_(sheet);
   const eventId = req(data.eventId, LIMITS.id, "Event ID");
   const rowNumber = findRowById(sheet, eventId);
   if (rowNumber === -1) return errorResponse("Event tidak dijumpai.");
 
   const f = eventFields(data);
+  const extra = eventExtraFields(data);
   const negeri = txt(data.negeri, LIMITS.small, "Negeri");
 
   setRowSafe(sheet, rowNumber, 2, f);              // B..L
   setCellSafe(sheet, rowNumber, 14, nowISO());     // N Updated
   setCellSafe(sheet, rowNumber, 15, negeri);       // O Negeri
+  setRowSafe(sheet, rowNumber, EVENT_BASE_COLS + 1, extra); // P..R
 
   return successResponse("Event berjaya dikemaskini.");
 }
